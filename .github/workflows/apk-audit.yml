@@ -17,15 +17,10 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Android SDK tools
-        uses: android-actions/setup-android@v3
-
       - name: Install APK inspection tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y apktool unzip ripgrep
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "build-tools;35.0.0"
+          sudo apt-get install -y apktool apksigner unzip ripgrep
 
       - name: Locate APK
         id: apk
@@ -45,7 +40,7 @@ jobs:
         run: |
           mkdir -p audit
           unzip -t "$APK" | tee audit/zip-integrity.txt
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" 2>&1 | tee audit/signature.txt
+          apksigner verify --verbose --print-certs "$APK" 2>&1 | tee audit/signature.txt
 
       - name: Decode and inspect manifest
         env:
@@ -76,5 +71,3 @@ jobs:
           path: audit/
           if-no-files-found: warn
           retention-days: 14
-
-# Trigger audit run after workflow setup.
