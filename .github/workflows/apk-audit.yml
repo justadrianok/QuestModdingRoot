@@ -76,3 +76,5 @@ jobs:
           path: audit/
           if-no-files-found: warn
           retention-days: 14
+
+# Trigger audit run after workflow setup.
