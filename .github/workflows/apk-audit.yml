@@ -18,9 +18,19 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install APK inspection tools
+        shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y apktool apksigner unzip ripgrep
+          sudo apt-get install -y apksigner unzip ripgrep curl jq
+          APKTOOL_URL="$(curl -fsSL https://api.github.com/repos/iBotPeaches/Apktool/releases/latest | jq -r '.assets[] | select(.name | test("^apktool_.*\\.jar$")) | .browser_download_url' | head -n 1)"
+          if [ -z "$APKTOOL_URL" ] || [ "$APKTOOL_URL" = "null" ]; then
+            echo "Could not locate the official Apktool release JAR."
+            exit 1
+          fi
+          sudo curl -fsSL "$APKTOOL_URL" -o /usr/local/bin/apktool.jar
+          sudo curl -fsSL https://raw.githubusercontent.com/iBotPeaches/Apktool/master/scripts/linux/apktool -o /usr/local/bin/apktool
+          sudo chmod +x /usr/local/bin/apktool
+          apktool --version
 
       - name: Locate APK
         id: apk
@@ -45,8 +55,13 @@ jobs:
       - name: Decode and inspect manifest
         env:
           APK: ${{ steps.apk.outputs.path }}
+        shell: bash
         run: |
-          apktool d -f "$APK" -o decoded
+          if ! apktool d -f "$APK" -o decoded; then
+            echo "Standard resource decode failed; retrying without resource-table decoding." | tee audit/decode-note.txt
+            rm -rf decoded
+            apktool d --no-res -f "$APK" -o decoded
+          fi
           cp decoded/AndroidManifest.xml audit/AndroidManifest.xml
           echo "## Manifest package and launch activity" | tee audit/manifest-summary.md
           grep -nE 'manifest|activity|activity-alias|MAIN|LAUNCHER|uses-sdk|application' decoded/AndroidManifest.xml | tee -a audit/manifest-summary.md || true
