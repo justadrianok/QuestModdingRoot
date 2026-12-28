@@ -1,0 +1,28 @@
+name: Publish Quest Modding APK
+
+on:
+  push:
+    paths:
+      - ".github/workflows/publish-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Publish APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK="QuestModding-Repacked-Unsigned (1) signed.apk"
+          test -f "$APK"
+          gh release create v1.0.0 "$APK" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Quest Modding v1.0.0" \
+            --notes "Quest Modding APK release. Package: com.questmodding.root. Review the included APK and its signing certificate before installing."
