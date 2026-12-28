@@ -1,0 +1,78 @@
+name: Quest Modding APK Audit
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "*.apk"
+      - ".github/workflows/apk-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@v3
+
+      - name: Install APK inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apktool unzip ripgrep
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "build-tools;35.0.0"
+
+      - name: Locate APK
+        id: apk
+        shell: bash
+        run: |
+          mapfile -t apks < <(find . -maxdepth 1 -type f -iname '*.apk' -print)
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo "Expected exactly one APK in the repository root; found ${#apks[@]}."
+            printf '%s\n' "${apks[@]}"
+            exit 1
+          fi
+          echo "path=${apks[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify APK signature and archive integrity
+        env:
+          APK: ${{ steps.apk.outputs.path }}
+        run: |
+          mkdir -p audit
+          unzip -t "$APK" | tee audit/zip-integrity.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" 2>&1 | tee audit/signature.txt
+
+      - name: Decode and inspect manifest
+        env:
+          APK: ${{ steps.apk.outputs.path }}
+        run: |
+          apktool d -f "$APK" -o decoded
+          cp decoded/AndroidManifest.xml audit/AndroidManifest.xml
+          echo "## Manifest package and launch activity" | tee audit/manifest-summary.md
+          grep -nE 'manifest|activity|activity-alias|MAIN|LAUNCHER|uses-sdk|application' decoded/AndroidManifest.xml | tee -a audit/manifest-summary.md || true
+          if ! grep -q 'com.questmodding.root' decoded/AndroidManifest.xml; then
+            echo "ERROR: expected package com.questmodding.root was not found"
+            exit 1
+          fi
+
+      - name: Scan decoded files for review indicators
+        run: |
+          {
+            echo "Static indicator matches (review manually; matches are not proof of malware):"
+            rg -n -i --hidden 'discord(app)?\.com/api/webhooks|api\.telegram\.org|AccessibilityService|DeviceAdminReceiver|DexClassLoader|PathClassLoader|Runtime\.getRuntime|su -c|/system/bin/su|Magisk|mount -o|setenforce|chmod 777|curl .*https?://' decoded || true
+          } | tee audit/static-indicators.txt
+          find decoded -type f -printf '%p %s bytes\n' | sort > audit/decoded-file-inventory.txt
+
+      - name: Upload audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: questmodding-apk-audit
+          path: audit/
+          if-no-files-found: warn
+          retention-days: 14
