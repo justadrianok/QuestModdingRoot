@@ -1,0 +1,24 @@
+name: Rename Quest Modding APK asset
+
+on:
+  push:
+    paths:
+      - ".github/workflows/rename-release-asset.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  rename:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Replace release asset with clean filename
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK="QuestModding-Repacked-Unsigned (1) signed.apk"
+          test -f "$APK"
+          gh release delete-asset v1.0.0 "QuestModding-Repacked-Unsigned.1.signed.apk" --yes || true
+          gh release upload v1.0.0 "$APK#Quest-Modding.apk" --repo "$GITHUB_REPOSITORY"
